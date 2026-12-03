@@ -974,6 +974,12 @@ details.add-class-box[open]>summary{margin-bottom:10px}
 .vm-buy{position:absolute;inset:-2px;z-index:2;background:rgba(255,249,239,.97);border:3px solid #7A4E5C;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;color:#7A4E5C;text-align:center;padding:4px}
 .vm-buy button{font-family:inherit;font-weight:800;font-size:12px;border:2px solid #7A4E5C;background:#FFD45E;color:#7A4E5C;border-radius:10px;padding:2px 8px;cursor:pointer;box-shadow:0 2px 0 #7A4E5C;display:inline-flex;align-items:center;gap:2px}
 .vm-x{position:absolute;top:0;right:2px;width:22px;height:22px;border-radius:50%;border:2px solid #7A4E5C;background:#FF6B8A;color:#fff;font-size:12px;cursor:pointer;z-index:3;line-height:1}
+.vm-adj{margin-top:6px;display:inline-flex;align-items:center;gap:2px;background:#FFF4C9;border:2px solid #7A4E5C;border-radius:8px;font-size:11.5px;font-weight:800;color:#7A4E5C;line-height:1.5}
+.vm-adj span{display:inline-flex;align-items:center;gap:1px;padding:0 1px}
+.vm-adj .paw{width:14px;height:14px}
+.vm-adj button{font-family:inherit;border:none;background:none;color:#7A4E5C;font-weight:900;font-size:13px;width:20px;cursor:pointer;padding:0}
+.vm-adj button:disabled{opacity:.3;cursor:default}
+.vm-reset{position:absolute;top:0;right:0;z-index:3;font-family:inherit;font-size:10.5px;font-weight:800;border:2px solid #7A4E5C;background:#fff;color:#7A4E5C;border-radius:8px;padding:0 4px;cursor:pointer;line-height:1.4}
 .vm-empty{text-align:center;color:#9C6475;padding:30px 10px;font-size:14px}
 .vm .shop-restock{background:#FFF9EF;border:3px dashed #7A4E5C;color:#7A4E5C}
 @media(max-width:600px){.vm{padding:0 8px 10px;border-width:3px}.vm-awning{margin:0 -8px}.vm-sign{font-size:14px;padding:5px 8px}.vm-coin{font-size:15px}.vm-coin .paw{width:24px;height:24px}.vm-tab{width:54px}.vm-tab img{width:24px;height:24px}.vm-shelf{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}.vm-pic{height:50px}.vm-glass{padding:2px 6px 8px}}
@@ -9132,18 +9138,40 @@ function openCalStyle(){
 }
 
 /* --- 贴纸：小卖部（完成任务攒金币兑换），每天可以贴一张 --- */
-// state.stk={owned:{id:1},spent:0,hidden:[],custom:[{id,cat,name,price}],days:{日期:id}}
+// state.stk={owned:{id:1},spent:0,hidden:[],custom:[{id,cat,name,price,auto}],days:{日期:id},prices:{内置贴纸id:手动调过的价}}
 function stkState(){
   if(!state.stk||typeof state.stk!=='object')state.stk={};
-  const s=state.stk;if(!s.owned)s.owned={};if(!s.days)s.days={};if(!Array.isArray(s.hidden))s.hidden=[];if(!Array.isArray(s.custom))s.custom=[];if(!s.spent)s.spent=0;
+  const s=state.stk;if(!s.owned)s.owned={};if(!s.days)s.days={};if(!Array.isArray(s.hidden))s.hidden=[];if(!Array.isArray(s.custom))s.custom=[];if(!s.spent)s.spent=0;if(!s.prices||typeof s.prices!=='object')s.prices={};
   return s;
+}
+// 自动定价：和内置贴纸同一套标准（内置的价钱大致按 WebP 文件大小分成 5 档，每档 1/5）。
+// 界线是用内置 1304 张贴纸以 WebP 质量 0.8 重新编码后的 20/40/60/80 百分位算出来的；
+// 浏览器不能编码 WebP（Safari）时，改用不透明像素数（同样按内置贴纸的百分位）。
+const STK_AUTO_WEBP=[1325,1798,2533,3711],STK_AUTO_OPAQUE=[1987,2868,5299,7936];
+function stkAutoPrice(cv){
+  const tier=(v,cuts)=>1+cuts.filter(c=>v>c).length;
+  try{const u=cv.toDataURL('image/webp',0.8);if(u.startsWith('data:image/webp')){const b=u.length-u.indexOf(',')-1;return tier(Math.round(b*3/4),STK_AUTO_WEBP);}}catch(e){}
+  try{const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i]>16)n++;return tier(n,STK_AUTO_OPAQUE);}catch(e){}
+  return 2;
+}
+// 调价：内置贴纸记在 s.prices（和原价一样就删掉），补货的直接改自己的 price
+function stkSetPrice(id,p){
+  const s=stkState();const it=stkFind(id);if(!it)return;p=Math.max(1,Math.min(99,Math.round(p)));
+  const c=s.custom.find(x=>x.id===id);
+  if(c)c.price=p;else if(p===it.base)delete s.prices[id];else s.prices[id]=p;
+  save();renderShop();
+}
+function stkResetPrice(id){
+  const s=stkState();const it=stkFind(id);if(!it)return;const c=s.custom.find(x=>x.id===id);
+  if(c){if(c.auto)c.price=c.auto;}else delete s.prices[id];
+  save();renderShop();
 }
 function stkCoins(){return Math.max(0,(state.completedTotal||0)-stkState().spent);}
 // 所有贴纸（内置 + 补货的，去掉卸货的）按分类
 function stkAll(){
   const s=stkState();const cats=STK_META.map(([c])=>({name:c,items:[]}));
-  STK_META.forEach(([c,items],ci)=>items.forEach(([f,n,kw,p])=>{const id='b:'+c+'/'+f;if(!s.hidden.includes(id))cats[ci].items.push({id:id,name:n,kw:kw,price:p,src:'pets/stickers/'+String(ci).padStart(2,'0')+'/'+f});}));
-  s.custom.forEach(x=>{let cat=cats.find(c=>c.name===x.cat);if(!cat){cat={name:x.cat,items:[]};cats.push(cat);}const src=imageCache[x.id]||'';cat.items.push({id:x.id,name:x.name,kw:'',price:x.price,src:src,custom:true});});
+  STK_META.forEach(([c,items],ci)=>items.forEach(([f,n,kw,p])=>{const id='b:'+c+'/'+f;if(!s.hidden.includes(id))cats[ci].items.push({id:id,name:n,kw:kw,price:s.prices[id]||p,base:p,src:'pets/stickers/'+String(ci).padStart(2,'0')+'/'+f});}));
+  s.custom.forEach(x=>{let cat=cats.find(c=>c.name===x.cat);if(!cat){cat={name:x.cat,items:[]};cats.push(cat);}const src=imageCache[x.id]||'';cat.items.push({id:x.id,name:x.name,kw:'',price:x.price,base:x.auto||x.price,src:src,custom:true});});
   return cats;
 }
 function stkFind(id){for(const c of stkAll()){const it=c.items.find(x=>x.id===id);if(it)return it;}return null;}
@@ -9170,7 +9198,10 @@ function renderShop(){
     secs+='<div class="vm-sec" id="shopSec'+ci+'" data-ci="'+ci+'"><div class="vm-sec-h"><span>'+esc(c.name)+'</span><i>'+items.length+'</i></div><div class="vm-shelf">'+items.map(it=>{
       const own=!!s.owned[it.id];const pend=_stkPending===it.id;const sid=it.id.replace(/'/g,"\\'");
       return '<div class="vm-item'+(own?' own':'')+(pend?' pend':'')+'" title="'+esc(it.name)+'" onclick="shopTap(\''+sid+'\')"><div class="vm-pic"><img loading="lazy" src="'+esc(it.src)+'" alt=""></div>'
-        +'<div class="vm-tag">'+(own?'已拥有':PAW_COIN+it.price)+'</div>'
+        +(_stkMode==='price'
+          ?'<div class="vm-adj" onclick="event.stopPropagation()"><button onclick="stkSetPrice(\''+sid+'\','+(it.price-1)+')"'+(it.price<=1?' disabled':'')+'>−</button><span>'+PAW_COIN+it.price+'</span><button onclick="stkSetPrice(\''+sid+'\','+(it.price+1)+')">＋</button></div>'
+            +(it.price!==it.base?'<button class="vm-reset" onclick="event.stopPropagation();stkResetPrice(\''+sid+'\')" title="'+(it.custom?'恢复自动定价':'恢复原价')+' '+it.base+'">↺'+it.base+'</button>':'')
+          :'<div class="vm-tag">'+(own?'已拥有':PAW_COIN+it.price)+'</div>')
         +(_stkMode==='del'?'<button class="vm-x" onclick="event.stopPropagation();shopUnload(\''+sid+'\')" title="卸货">×</button>':'')
         +(pend?'<div class="vm-buy"><b>'+esc(it.name)+'</b><button onclick="event.stopPropagation();shopBuy(\''+sid+'\')">'+PAW_COIN+it.price+' 兑换</button></div>':'')+'</div>';
     }).join('')+'</div></div>';
@@ -9183,7 +9214,7 @@ function renderShop(){
 <div class="vm-head"><div class="vm-sign">🐾 ${title}</div><div class="vm-coin" title="完成 1 个任务 = 1 枚猫爪币">${PAW_COIN}<b>${stkCoins()}</b></div><button class="vm-close" onclick="closeShop()" title="关闭">✕</button></div>
 <div class="vm-tools"><input class="vm-q" placeholder="🔍 搜贴纸：猫、蛋糕、雨…" value="${esc(window._stkQ||'')}" oninput="window._stkQ=this.value;clearTimeout(window._stkQT);window._stkQT=setTimeout(()=>{window._stkQFocus=1;renderShop();window._stkQFocus=0;},250)">
 ${_stkPick?`<button class="vm-btn" onclick="_stkMode=_stkMode==='buy'?'':'buy';renderShop()">${_stkMode==='buy'?'只看我的':'去兑换'}</button>`:''}
-<button class="vm-btn" onclick="shopRestock()">📦 补货</button><button class="vm-btn${_stkMode==='del'?' on':''}" onclick="_stkMode=_stkMode==='del'?(_stkPick?'':'buy'):'del';renderShop()">${_stkMode==='del'?'✓ 卸完了':'🗑 卸货'}</button></div>
+<button class="vm-btn" onclick="shopRestock()">📦 补货</button><button class="vm-btn${_stkMode==='price'?' on':''}" onclick="_stkMode=_stkMode==='price'?(_stkPick?'':'buy'):'price';_stkPending=null;renderShop()">${_stkMode==='price'?'✓ 调好了':'🏷 调价'}</button><button class="vm-btn${_stkMode==='del'?' on':''}" onclick="_stkMode=_stkMode==='del'?(_stkPick?'':'buy'):'del';renderShop()">${_stkMode==='del'?'✓ 卸完了':'🗑 卸货'}</button></div>
 <div class="vm-tabs">${tabs}</div>
 <div class="vm-glass" onscroll="shopSpy(this)">${secs||'<div class="vm-empty">'+(onlyOwned?'还没有贴纸，点「去兑换」逛逛小卖部吧～':'没有找到')+'</div>'}</div>
 </div>`;
@@ -9200,7 +9231,7 @@ function shopSpy(g){
 function shopJump(ci){const el=document.getElementById('shopSec'+ci);const g=document.querySelector('.vm-glass');if(el&&g)g.scrollTo({top:el.offsetTop-4,behavior:'smooth'});}
 function shopTap(id){
   const s=stkState();
-  if(_stkMode==='del')return;
+  if(_stkMode==='del'||_stkMode==='price')return;
   if(s.owned[id]){if(_stkPick){stkSetDay(_stkPick,id);}else toast('已经有这张啦');return;}
   _stkPending=_stkPending===id?null:id;renderShop();
 }
@@ -9225,24 +9256,24 @@ function shopRestock(){
   const wrap=document.getElementById('shopWrap');
   const old=wrap.querySelector('.shop-restock');if(old){old.remove();return;}
   const div=document.createElement('div');div.className='shop-restock';
-  div.innerHTML='<b>📦 补货</b><div class="flex" style="gap:6px;flex-wrap:wrap;margin-top:6px"><select id="rsCat">'+cats.map(c=>'<option>'+esc(c)+'</option>').join('')+'<option value="__new">＋ 新分类…</option></select><select id="rsPrice">'+[1,2,3,4,5].map(n=>'<option value="'+n+'"'+(n===2?' selected':'')+'>🪙'+n+'</option>').join('')+'</select><label class="btn btn-pink btn-sm">选图片（可多选）<input type="file" multiple accept="image/png,image/webp,image/gif,image/jpeg" style="display:none" onchange="shopRestockFiles(this)"></label></div><div class="muted" style="font-size:12px;margin-top:4px">透明底的 PNG 效果最好，会自动裁掉空白、缩到 128px。补货的贴纸自动归你所有。</div>';
+  div.innerHTML='<b>📦 补货</b><div class="flex" style="gap:6px;flex-wrap:wrap;margin-top:6px"><select id="rsCat">'+cats.map(c=>'<option>'+esc(c)+'</option>').join('')+'<option value="__new">＋ 新分类…</option></select><select id="rsPrice"><option value="0" selected>🪙 自动定价</option>'+[1,2,3,4,5].map(n=>'<option value="'+n+'">🪙'+n+'</option>').join('')+'</select><label class="btn btn-pink btn-sm">选图片（可多选）<input type="file" multiple accept="image/png,image/webp,image/gif,image/jpeg" style="display:none" onchange="shopRestockFiles(this)"></label></div><div class="muted" style="font-size:12px;margin-top:4px">透明底的 PNG 效果最好，会自动裁掉空白、缩到 128px。补货的贴纸只是上架，要用猫爪币兑换才归你。自动定价按图案的大小和细节定 1–5 币，和内置贴纸同一个标准；上架后可以点「🏷 调价」改。</div>';
   wrap.querySelector('.vm-tools').after(div);
 }
 async function shopRestockFiles(inp){
   const files=[...(inp.files||[])];if(!files.length)return;
   let cat=document.getElementById('rsCat').value;
   if(cat==='__new'){cat=(prompt('新分类叫什么？')||'').trim();if(!cat)return;}
-  const price=+document.getElementById('rsPrice').value||2;
-  const s=stkState();let n=0;
+  const price=+document.getElementById('rsPrice').value||0;
+  const s=stkState();let n=0;const got=[];
   for(const f of files){
     try{
-      const src=await stkProcess(f);const id='c:'+petUid('stk');
-      petStashSrc(id,src);s.custom.push({id:id,cat:cat,name:(f.name||'贴纸').replace(/\.[^.]+$/,''),price:price});s.owned[id]=1;n++;
+      const r=await stkProcess(f);const id='c:'+petUid('stk');
+      petStashSrc(id,r.src);s.custom.push({id:id,cat:cat,name:(f.name||'贴纸').replace(/\.[^.]+$/,''),price:price||r.auto,auto:r.auto});n++;got.push(price||r.auto);
     }catch(e){}
   }
-  save();renderShop();toast('补货 '+n+' 张 📦');
+  save();renderShop();toast('上架 '+n+' 张 📦'+(price||!n?'':'（自动定价 🪙'+[...new Set(got)].sort((a,b)=>a-b).join('/')+'）'));
 }
-// 贴纸：裁掉透明边，缩到 128px，转成 PNG
+// 贴纸：裁掉透明边，缩到 128px，转成 PNG；同时算出自动定价 → {src,auto}
 function stkProcess(f){
   return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{
     const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const x=c.getContext('2d');x.drawImage(img,0,0);
@@ -9250,7 +9281,7 @@ function stkProcess(f){
     if(x1<0){x0=0;y0=0;x1=c.width-1;y1=c.height-1;}
     const w=x1-x0+1,h=y1-y0+1,s=Math.min(1,128/Math.max(w,h));
     const o=document.createElement('canvas');o.width=Math.max(1,Math.round(w*s));o.height=Math.max(1,Math.round(h*s));o.getContext('2d').drawImage(c,x0,y0,w,h,0,0,o.width,o.height);
-    res(o.toDataURL('image/png'));URL.revokeObjectURL(img.src);
+    res({src:o.toDataURL('image/png'),auto:stkAutoPrice(o)});URL.revokeObjectURL(img.src);
   };img.onerror=rej;img.src=URL.createObjectURL(f);});
 }
 function stkDayHtml(d){
